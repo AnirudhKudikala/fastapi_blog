@@ -23,9 +23,9 @@ app.add_middleware(
 
 
 @app.get("/api/posts", response_model=list[PostResponse])
-def get_posts(conn: psycopg.Connection = Depends(get_conn)):
-    with conn.cursor() as cur:
-        cur.execute(
+async def get_posts(conn: psycopg.AsyncConnection = Depends(get_conn)):
+    async with conn.cursor() as cur:
+        await cur.execute(
             """
             SELECT id, author, title, content,
                    to_char(date_posted, 'FMMonth DD, YYYY') AS date_posted
@@ -33,7 +33,7 @@ def get_posts(conn: psycopg.Connection = Depends(get_conn)):
             ORDER BY date_posted DESC
             """
         )
-        return cur.fetchall()
+        return await cur.fetchall()
 
 
 @app.post(
@@ -41,10 +41,10 @@ def get_posts(conn: psycopg.Connection = Depends(get_conn)):
     response_model=PostResponse,
     status_code=status.HTTP_201_CREATED
 )
-def create_post(post: PostCreate, conn: psycopg.Connection = Depends(get_conn)):
-    with conn.transaction():
-        with conn.cursor() as cur:
-            cur.execute(
+async def create_post(post: PostCreate, conn: psycopg.AsyncConnection = Depends(get_conn)):
+    async with conn.transaction():
+        async with conn.cursor() as cur:
+            await cur.execute(
                 """
                 INSERT INTO posts (author, title, content)
                 VALUES (%s, %s, %s)
@@ -53,13 +53,13 @@ def create_post(post: PostCreate, conn: psycopg.Connection = Depends(get_conn)):
                 """,
                 (post.author, post.title, post.content)
             )
-            return cur.fetchone()
+            return await cur.fetchone()
 
 
 @app.get("/api/posts/{post_id}", response_model=PostResponse)
-def get_post(post_id: int, conn: psycopg.Connection = Depends(get_conn)):
-    with conn.cursor() as cur:
-        cur.execute(
+async def get_post(post_id: int, conn: psycopg.AsyncConnection = Depends(get_conn)):
+    async with conn.cursor() as cur:
+        await cur.execute(
             """
             SELECT id, author, title, content,
                    to_char(date_posted, 'FMMonth DD, YYYY') AS date_posted
@@ -68,7 +68,7 @@ def get_post(post_id: int, conn: psycopg.Connection = Depends(get_conn)):
             """,
             (post_id,)
         )
-        row = cur.fetchone()
+        row = await cur.fetchone()
         if row is None:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Post Not Found")
         return row
