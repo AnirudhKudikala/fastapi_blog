@@ -1,12 +1,14 @@
-from fastapi import FastAPI, Request, HTTPException, status
+import psycopg
+from fastapi import FastAPI, Request, HTTPException, status, Depends
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
+from database import get_conn, lifespan
 from schemas import PostResponse, PostCreate
 
-app = FastAPI()
+app = FastAPI(lifespan=lifespan)
 
 app.add_middleware(
     CORSMiddleware,
@@ -19,53 +21,57 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-posts: list[dict] = [
-    {
-        "id": 1,
-        "author": "Anirudh Kudikala",
-        "title": "FastAPI is Awesome",
-        "content": "This framework is really easy to use and super fast.",
-        "date_posted": "April 20, 2025",
-    },
-    {
-        "id": 2,
-        "author": "Jane Doe",
-        "title": "Python is Great for Web Development",
-        "content": "Python is a great language for web development, and FastAPI makes it even better.",
-        "date_posted": "April 21, 2025",
-    },
-]
-
 
 @app.get("/api/posts", response_model=list[PostResponse])
-def get_posts():
-    return posts
+def get_posts(conn: psycopg.Connection = Depends(get_conn)):
+    with conn.cursor() as cur:
+        cur.execute(
+            """
+            SELECT id, author, title, content,
+                   to_char(date_posted, 'FMMonth DD, YYYY') AS date_posted
+            FROM posts
+            ORDER BY date_posted DESC
+            """
+        )
+        return cur.fetchall()
 
 
 @app.post(
     "/api/posts",
     response_model=PostResponse,
-    status_code=status.HTTP_201_CREATED,
+    status_code=status.HTTP_201_CREATED
 )
-def create_post(post: PostCreate):
-    new_id = max(p["id"] for p in posts) + 1 if posts else 1
-    new_post = {
-        "id": new_id,
-        "author": post.author,
-        "title": post.title,
-        "content": post.content,
-        "date_posted": "December 04, 2026",
-    }
-    posts.append(new_post)
-    return new_post
+def create_post(post: PostCreate, conn: psycopg.Connection = Depends(get_conn)):
+    with conn.transaction():
+        with conn.cursor() as cur:
+            cur.execute(
+                """
+                INSERT INTO posts (author, title, content)
+                VALUES (%s, %s, %s)
+                RETURNING id, author, title, content,
+                          to_char(date_posted, 'FMMonth DD, YYYY') AS date_posted
+                """,
+                (post.author, post.title, post.content)
+            )
+            return cur.fetchone()
 
 
 @app.get("/api/posts/{post_id}", response_model=PostResponse)
-def get_post(post_id: int):
-    for post in posts:
-        if post.get("id") == post_id:
-            return post
-    raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Post Not Found")
+def get_post(post_id: int, conn: psycopg.Connection = Depends(get_conn)):
+    with conn.cursor() as cur:
+        cur.execute(
+            """
+            SELECT id, author, title, content,
+                   to_char(date_posted, 'FMMonth DD, YYYY') AS date_posted
+            FROM posts
+            WHERE id = %s
+            """,
+            (post_id,)
+        )
+        row = cur.fetchone()
+        if row is None:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Post Not Found")
+        return row
 
 
 @app.exception_handler(StarletteHTTPException)
