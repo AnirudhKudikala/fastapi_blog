@@ -1,12 +1,11 @@
-import psycopg
-from fastapi import FastAPI, Request, HTTPException, status, Depends
+from fastapi import FastAPI, Request, status
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
-from database import get_conn, lifespan
-from schemas import PostResponse, PostCreate
+from database import lifespan
+from routes.posts import router as posts_router
 
 app = FastAPI(lifespan=lifespan)
 
@@ -21,57 +20,7 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-
-@app.get("/api/posts", response_model=list[PostResponse])
-async def get_posts(conn: psycopg.AsyncConnection = Depends(get_conn)):
-    async with conn.cursor() as cur:
-        await cur.execute(
-            """
-            SELECT id, author, title, content,
-                   to_char(date_posted, 'FMMonth DD, YYYY') AS date_posted
-            FROM posts
-            ORDER BY date_posted DESC
-            """
-        )
-        return await cur.fetchall()
-
-
-@app.post(
-    "/api/posts",
-    response_model=PostResponse,
-    status_code=status.HTTP_201_CREATED
-)
-async def create_post(post: PostCreate, conn: psycopg.AsyncConnection = Depends(get_conn)):
-    async with conn.transaction():
-        async with conn.cursor() as cur:
-            await cur.execute(
-                """
-                INSERT INTO posts (author, title, content)
-                VALUES (%s, %s, %s)
-                RETURNING id, author, title, content,
-                          to_char(date_posted, 'FMMonth DD, YYYY') AS date_posted
-                """,
-                (post.author, post.title, post.content)
-            )
-            return await cur.fetchone()
-
-
-@app.get("/api/posts/{post_id}", response_model=PostResponse)
-async def get_post(post_id: int, conn: psycopg.AsyncConnection = Depends(get_conn)):
-    async with conn.cursor() as cur:
-        await cur.execute(
-            """
-            SELECT id, author, title, content,
-                   to_char(date_posted, 'FMMonth DD, YYYY') AS date_posted
-            FROM posts
-            WHERE id = %s
-            """,
-            (post_id,)
-        )
-        row = await cur.fetchone()
-        if row is None:
-            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Post Not Found")
-        return row
+app.include_router(posts_router)
 
 
 @app.exception_handler(StarletteHTTPException)
