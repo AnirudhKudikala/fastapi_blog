@@ -1,0 +1,11 @@
+#root {
+  display: flex;
+  flex-direction: column;
+  flex: 1 0 auto;
+  min-height: 100vh;
+}
+
+button.nav-link.dropdown-toggle {
+  background: none;
+  border: 0;
+}
